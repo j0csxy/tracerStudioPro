@@ -6,6 +6,7 @@
 <title>Barangay Tracer Studio PRO</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="bulacan-areas.js"></script>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
 *{box-sizing:border-box;margin:0;padding:0}
@@ -87,6 +88,20 @@ body{background:var(--bg);font-family:'IBM Plex Sans',sans-serif;color:var(--tex
   padding:0 2px;border-radius:3px;background:none;border:none;flex-shrink:0;
 }
 #add-layer-btn:hover{background:var(--surface2)}
+
+/* CITY AREAS */
+#city-box{padding:8px 10px 9px;border-bottom:1px solid var(--border);flex-shrink:0}
+#city-box .tool-label{display:block;margin-left:-2px;color:var(--muted)}
+#city-pick{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:5px;padding:6px 6px;margin-bottom:5px;color:var(--text);font-size:12px;font-family:'IBM Plex Sans',sans-serif;outline:none;cursor:pointer}
+#city-pick:focus{border-color:var(--accent)}
+#city-load:disabled{opacity:.45;cursor:default}
+#city-note{font-size:11px;line-height:1.45;color:var(--muted);margin-top:6px}
+#map.draw-polygon .area-tip,#map.draw-freeform .area-tip,#map.draw-pinpoint .area-tip{display:none}
+#map .leaflet-control-attribution{background:rgba(13,17,23,.85);color:var(--muted);font-size:10px;margin-bottom:26px}
+#map .leaflet-control-attribution a{color:var(--accent)}
+#map-wrap #zoom-indicator{bottom:52px}
+#map path.leaflet-interactive:focus{outline:none}
+#help-tabs{flex-wrap:wrap}
 
 #brgy-search-wrap{padding:6px 10px;border-bottom:1px solid var(--border);flex-shrink:0;position:relative;}
 #brgy-search{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:5px;padding:5px 8px 5px 26px;color:var(--text);font-size:11px;font-family:'IBM Plex Sans',sans-serif;outline:none;transition:border-color .15s}
@@ -361,6 +376,16 @@ body{background:var(--bg);font-family:'IBM Plex Sans',sans-serif;color:var(--tex
       <button class="head-icon-btn active" id="btn-global-pins" title="Toggle all barangay pins" onclick="toggleAllPins()">◎</button>
       <button id="add-layer-btn" onclick="openAddLayer()" title="Add new barangay layer">+</button>
     </div>
+    <!-- CITY AREAS: every barangay of Bulacan, grouped by city or town -->
+    <div id="city-box">
+      <label class="tool-label" for="city-pick">City areas</label>
+      <select id="city-pick" onchange="pickCity(this.value)"></select>
+      <div class="tool-row">
+        <button class="tool-btn" id="city-load" onclick="loadCityAreas()" title="Add this city's barangays as layers. Barangays you already traced are kept.">⬇<span id="city-load-label">Load areas</span></button>
+        <button class="tool-btn active" id="city-glow" onclick="toggleCityGlow()" title="Light up every barangay of this city or town on the map">☀<span>Highlight</span></button>
+      </div>
+      <div id="city-note"></div>
+    </div>
     <div id="brgy-search-wrap">
       <span class="search-icon">⌕</span>
       <input type="text" id="brgy-search" placeholder="Search barangay…" oninput="filterBarangayList(this.value)" autocomplete="off"/>
@@ -452,6 +477,7 @@ body{background:var(--bg);font-family:'IBM Plex Sans',sans-serif;color:var(--tex
       <div class="htab" onclick="switchHelp('pin')">◎ Move Pin</div>
       <div class="htab" onclick="switchHelp('magnet')">🧲 Magnet</div>
       <div class="htab" onclick="switchHelp('shortcuts')">⌨ Shortcuts</div>
+      <div class="htab" onclick="switchHelp('areas')">☀ City Areas</div>
     </div>
     <div id="help-content">
       <div class="help-card show" id="hcard-polygon">
@@ -497,6 +523,17 @@ body{background:var(--bg);font-family:'IBM Plex Sans',sans-serif;color:var(--tex
           • Click the colored dots in the sidebar to pick specific snap target layers.
         </div>
         <div class="help-shortcut-row"><span>Shortcut:</span><span class="help-kbd">Ctrl+M</span><span>toggle magnet</span></div>
+      </div>
+      <div class="help-card" id="hcard-areas">
+        <div class="help-card-icon">☀</div>
+        <div class="help-card-title">City Areas</div>
+        <div class="help-card-body">All 572 barangays of Bulacan, grouped into their 24 cities and towns.<br><br>
+          • <b>Pick a city or town</b> to light up every barangay in it.<br>
+          • <b>All of Bulacan</b> shows every city. Point at one to light it up, click to open it.<br>
+          • <b>Load</b> turns its barangays into layers you can edit, save and export. Barangays you traced yourself are kept.<br>
+          • In Select mode, <b>click one lit barangay</b> to add only that one.<br><br>
+          The shapes come from NAMRIA and PSA, published by OCHA (CC BY-IGO 3.0). They are indicative, not legal boundaries. Keep that credit when you publish them: exports write it down for you.
+        </div>
       </div>
       <div class="help-card" id="hcard-shortcuts">
         <div class="help-card-icon">⌨</div>
@@ -701,6 +738,10 @@ const cartoLayer = L.tileLayer(
 );
 cartoLayer.addTo(map);
 osmLayer.addTo(map);
+
+map.createPane('cityAreas').style.zIndex=350;   // lit city areas: above the streets, under the layers
+const areaRenderer=L.canvas({pane:'cityAreas',padding:.3});
+const AREA_CREDIT='NAMRIA and PSA, through OCHA (CC BY-IGO 3.0)';
 
 function fixMapBg() { map.getContainer().style.background = '#1a2030'; }
 map.on('load zoomend moveend', fixMapBg);
@@ -1229,8 +1270,9 @@ function buildSidebar(){
     listEl.appendChild(row);
 
     if(!mapLayers[b.name]) mapLayers[b.name]={};
-    initPin(i);
+    initPin(i, true);
   });
+  refreshPinDraggable();
   const q = document.getElementById('brgy-search')?.value || '';
   if(q) filterBarangayList(q);
 }
@@ -1246,7 +1288,7 @@ function makeIcon(b, i){
     iconSize:[28,28],iconAnchor:[14,14]
   });
 }
-function initPin(i){
+function initPin(i, partOfRebuild){
   const b=BARANGAYS[i]; const pos=state.data[i].pinPos;
   if(mapLayers[b.name]?.pin){ map.removeLayer(mapLayers[b.name].pin); }
   const mk=L.marker(pos,{draggable:true,icon:makeIcon(b,i)}).addTo(map)
@@ -1255,7 +1297,7 @@ function initPin(i){
   mk.on('click', () => { if(state.mode==='pin') return; setActive(i); });
   if(!mapLayers[b.name]) mapLayers[b.name]={};
   mapLayers[b.name].pin = mk;
-  refreshPinDraggable();
+  if(!partOfRebuild) refreshPinDraggable();
   // Apply current global/item pin visibility right away
   const el = mk.getElement ? mk.getElement() : null;
   if(el) el.style.display = (state.globalPinsOn && state.itemPinOn[i]) ? '' : 'none';
@@ -1349,7 +1391,8 @@ function setMode(m){
 
   state.mode=m;
   const mapEl=document.getElementById('map');
-  mapEl.className='draw-'+m;
+  mapEl.className=mapEl.className.replace(/\b(draw-\w+|magnet-active|poly-dragging)\b/g,'').trim()+' draw-'+m;
+  map.getPane('cityAreas').style.pointerEvents=m==='edit'?'auto':'none';
   if(state.magnetOn&&(m==='polygon'||m==='freeform')) mapEl.classList.add('magnet-active');
   if(m==='polygon'||m==='freeform'){ map.dragging.disable(); } else { map.dragging.enable(); }
 
@@ -1536,7 +1579,7 @@ function stopFreehand(){
 // ════════════════════════════════════════════════════════════
 // COMMIT & RENDER
 // ════════════════════════════════════════════════════════════
-function commitCoords(coords){ const i=state.activeIdx;state.data[i].coords=coords;renderPolygon(i);refreshCountBadge();refreshStatus();markUnsaved(); }
+function commitCoords(coords){ const i=state.activeIdx;state.data[i].coords=coords;delete state.data[i].source;renderPolygon(i);refreshCountBadge();refreshStatus();markUnsaved(); }
 
 function renderPolygon(i){
   const b=BARANGAYS[i];const d=state.data[i];
@@ -1549,8 +1592,9 @@ function renderPolygon(i){
   const poly=L.polygon(latlngs,{color:b.color,weight:2.5,opacity:1,fillColor:b.color,fillOpacity:0.15,dashArray:'7,4'}).addTo(map);
   poly.on('click',()=>{
     if(state.magnetOn&&i!==state.activeIdx){ toggleMagnetLayer(i,{stopPropagation:()=>{}}); return; }
-    setActive(i);
+    if(state.mode!=='polygon'&&state.mode!=='freeform') setActive(i);
   });
+  poly.bindTooltip(textTip(b.name),{sticky:true,direction:'top',offset:[0,-8],className:'area-tip'});
   mapLayers[b.name].polygon=poly;
   const pin=mapLayers[b.name].pin;
   if(pin&&typeof pin.setZIndexOffset==='function') pin.setZIndexOffset(1000);
@@ -1652,6 +1696,7 @@ function refreshCountBadge(){
   });
   const n=state.data[state.activeIdx]?.coords.length||0;
   document.getElementById('st-verts').textContent=n;
+  refreshCityBox();
 }
 function refreshStatus(){
   const i=state.activeIdx;const coords=state.data[i]?.coords||[];
@@ -1666,18 +1711,18 @@ function refreshStatus(){
 // ════════════════════════════════════════════════════════════
 function undoLast(){
   if(state.mode==='polygon'&&drawingCoords.length>0){ drawingCoords.pop();updateDrawPreview(); }
-  else { const i=state.activeIdx;const coords=state.data[i].coords;if(coords.length>0){coords.pop();state.data[i].coords=[...coords];renderPolygon(i);refreshCountBadge();refreshStatus();markUnsaved();} }
+  else { const i=state.activeIdx;const coords=state.data[i].coords;if(coords.length>0){coords.pop();state.data[i].coords=[...coords];markEdited(i);renderPolygon(i);refreshCountBadge();refreshStatus();markUnsaved();} }
 }
 function clearActive(){
   if(!confirm('Clear all traced data for the active layer?')) return;
-  const i=state.activeIdx;state.data[i].coords=[];cancelDrawing();renderPolygon(i);refreshCountBadge();refreshStatus();markUnsaved();
+  const i=state.activeIdx;state.data[i].coords=[];delete state.data[i].source;cancelDrawing();renderPolygon(i);refreshCountBadge();refreshStatus();markUnsaved();
 }
 function closeActive(){ const i=state.activeIdx;if(state.data[i].coords.length>=3) renderPolygon(i); }
 function simplifyActive(){
   const i=state.activeIdx;const coords=state.data[i].coords;
   if(coords.length>10){
     const maxPts=Math.max(8,Math.floor(coords.length*0.6));
-    state.data[i].coords=simplifyCoords(coords,maxPts);
+    state.data[i].coords=simplifyCoords(coords,maxPts);markEdited(i);
     renderPolygon(i);refreshCountBadge();refreshStatus();markUnsaved();
     showToast(`Simplified to ${state.data[i].coords.length} pts`,'ok');
   }
@@ -1698,7 +1743,8 @@ function buildSaveData(){
   return {
     version:2, savedAt:new Date().toISOString(),
     barangays:BARANGAYS,
-    data:state.data.map(d=>({coords:d.coords,visible:d.visible,pinPos:d.pinPos})),
+    ...(pickedCity&&{city:pickedCity.id}),
+    data:state.data.map(d=>({coords:d.coords,visible:d.visible,pinPos:d.pinPos,...(d.source&&{source:d.source})})),
     pinpoints:state.pinpoints.map(p=>({id:p.id,name:p.name,color:p.color,lat:p.lat,lng:p.lng})),
     itemPolyOn:state.itemPolyOn,
     itemPinOn:state.itemPinOn,
@@ -1761,6 +1807,7 @@ function loadProject(){
     if(gpBtn){gpBtn.classList.toggle('active',state.globalPolygonsOn);gpBtn.classList.toggle('off',!state.globalPolygonsOn);}
     const pinBtn=document.getElementById('btn-global-pins');
     if(pinBtn){pinBtn.classList.toggle('active',state.globalPinsOn);pinBtn.classList.toggle('off',!state.globalPinsOn);}
+    pickCity(d.city||'');
     state.unsaved=false;
     const ind=document.getElementById('save-indicator');
     ind.textContent='✓ loaded '+new Date(d.savedAt).toLocaleTimeString();ind.className='saved';
@@ -1771,7 +1818,7 @@ function loadProject(){
 // ════════════════════════════════════════════════════════════
 // IMPORT
 // ════════════════════════════════════════════════════════════
-function openImport(){ document.getElementById('import-modal').classList.add('show');document.getElementById('import-status').textContent='';document.getElementById('import-textarea').value='';document.getElementById('import-file-name').textContent=''; }
+function openImport(){ document.getElementById('import-modal').classList.add('show');document.getElementById('import-status').textContent='';document.getElementById('import-textarea').value='';document.getElementById('import-file-name').textContent='';document.getElementById('import-file-input').value=''; }
 function closeImport(){ document.getElementById('import-modal').classList.remove('show'); }
 function loadImportFile(input){
   const f=input.files[0];if(!f) return;
@@ -1793,8 +1840,8 @@ function runImport(){
     let merged=0,added=0;
     parsed.forEach(p=>{
       const idx=BARANGAYS.findIndex(b=>b.name.trim().toLowerCase()===p.name.trim().toLowerCase());
-      if(idx>=0){ state.data[idx].coords=p.coords;if(p.pinPos) state.data[idx].pinPos=p.pinPos;renderPolygon(idx);merged++; }
-      else { const color=SWATCH_COLORS[(BARANGAYS.length+added)%SWATCH_COLORS.length];BARANGAYS.push({name:p.name,color,pin:p.pinPos||[14.845,121.047]});state.data.push({coords:p.coords,visible:true,pinPos:p.pinPos||[14.845,121.047]});state.itemPolyOn.push(true);state.itemPinOn.push(true);added++; }
+      if(idx>=0){ state.data[idx].coords=p.coords;if(p.source) state.data[idx].source=p.source;else delete state.data[idx].source;if(p.pinPos) state.data[idx].pinPos=p.pinPos;renderPolygon(idx);merged++; }
+      else { const color=SWATCH_COLORS[(BARANGAYS.length+added)%SWATCH_COLORS.length];BARANGAYS.push({name:p.name,color,pin:p.pinPos||[14.845,121.047]});state.data.push({coords:p.coords,visible:true,pinPos:p.pinPos||[14.845,121.047],...(p.source&&{source:p.source})});state.itemPolyOn.push(true);state.itemPinOn.push(true);added++; }
     });
     buildSidebar();BARANGAYS.forEach((_,i)=>renderPolygon(i));refreshCountBadge();refreshStatus();markUnsaved();
     statusEl.textContent=`✓ Imported: ${merged} layer(s) updated, ${added} new layer(s) added.`;statusEl.className='ok';
@@ -1810,6 +1857,7 @@ function applyImportData(d){
   state.itemPinOn=d.itemPinOn||d.barangays.map(()=>true);
   buildSidebar();BARANGAYS.forEach((_,i)=>renderPolygon(i));
   (d.pinpoints||[]).forEach(p=>{const marker=makePinpointMarker(p);state.pinpoints.push({...p,marker});});
+  pickCity(d.city||'');
   renderPinList();refreshCountBadge();refreshStatus();markUnsaved();
 }
 function parseAIPromptFormat(text){
@@ -1826,7 +1874,8 @@ function parseAIPromptFormat(text){
     if(!coordSection) return;
     const coords=[];
     coordSection.split('\n').forEach(line=>{const m=line.match(/([\d.]+),\s*([\d.]+)/);if(m) coords.push([parseFloat(m[1]),parseFloat(m[2])]);});
-    if(coords.length>=3) results.push({name,coords,pinPos});
+    const source=block.match(/^Source: (.+)$/m)?.[1];
+    if(coords.length>=3) results.push({name,coords,pinPos,source});
   });
   return results;
 }
@@ -1877,7 +1926,7 @@ function buildGeoJSON(){
     const d=state.data[i];const coords=d.coords;
     if(coords.length<3) return null;
     const ring=[...coords,coords[0]];
-    return {type:'Feature',properties:{name:b.name,color:b.color,pin_lat:d.pinPos[0],pin_lng:d.pinPos[1],area_m2:Math.round(polyAreaM2(ring)),area_ha:+(polyAreaM2(ring)/10000).toFixed(4),vertices:coords.length,source:'user-traced',traced_at:new Date().toISOString()},geometry:{type:'Polygon',coordinates:[ring]}};
+    return {type:'Feature',properties:{name:b.name,color:b.color,pin_lat:d.pinPos[0],pin_lng:d.pinPos[1],area_m2:Math.round(polyAreaM2(ring)),area_ha:+(polyAreaM2(ring)/10000).toFixed(4),vertices:coords.length,...(d.source?{source:d.source}:{source:'user-traced',traced_at:new Date().toISOString()})},geometry:{type:'Polygon',coordinates:[ring]}};
   }).filter(Boolean);
   const ppFeatures=state.pinpoints.map(p=>({type:'Feature',properties:{name:p.name,color:p.color,type:'pinpoint'},geometry:{type:'Point',coordinates:[p.lng,p.lat]}}));
   return {type:'FeatureCollection',features:[...features,...ppFeatures]};
@@ -1898,29 +1947,32 @@ function renderExport(){
   else if(activeTab==='coords'){
     let out='// BARANGAY COORDINATES\n// Coordinate order: [lng, lat] (GeoJSON standard)\n\n';
     BARANGAYS.forEach((b,i)=>{
-      const d=state.data[i];out+=`// ${b.name}  (${d.coords.length} vertices)\n// Pin: [${d.pinPos[0].toFixed(6)}, ${d.pinPos[1].toFixed(6)}]\n`;
+      const d=state.data[i];out+=`// ${b.name}  (${d.coords.length} vertices)\n// Pin: [${d.pinPos[0].toFixed(6)}, ${d.pinPos[1].toFixed(6)}]\n${d.source?`// Source: ${d.source}\n`:''}`;
       if(d.coords.length>=3){const ring=[...d.coords,d.coords[0]];out+=`// Area: ${(polyAreaM2(ring)/10000).toFixed(4)} ha\n`;}
-      out+=`const ${b.name.replace(/ /g,'_').toLowerCase()}_coords = [\n`;
+      out+=`const ${codeName(b.name)}_coords = [\n`;
       d.coords.forEach(c=>{out+=`  [${c[0].toFixed(7)}, ${c[1].toFixed(7)}],\n`;});
       out+=`];\n\n`;
     });
     code.textContent=out;note.textContent='✓ Copy constants directly into any pinpoint HTML file.';
   } else if(activeTab==='leaflet'){
     const gj=buildGeoJSON();const gjStr=JSON.stringify(gj,null,0);
-    let out=`<!DOCTYPE html>\n<html><head><meta charset="UTF-8"/>\n<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>\n<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"><\/script>\n<style>*{margin:0;padding:0;box-sizing:border-box}#map{width:100vw;height:100vh}<\/style>\n<\/head><body><div id="map"><\/div><script>\nconst GEOJSON=${gjStr};\nconst map=L.map('map').setView([14.845,121.047],14);\nL.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap',maxZoom:19}).addTo(map);\nconst allLayers=[];\nGEOJSON.features.filter(f=>f.geometry.type==='Polygon').forEach(f=>{\n  const lyr=L.geoJSON(f,{style:{color:f.properties.color,weight:2.5,opacity:1,fillColor:f.properties.color,fillOpacity:.15,dashArray:'7,4'}}).addTo(map);\n  allLayers.push(lyr);\n  const icon=L.divIcon({className:'',html:\`<div style="padding:2px 5px;background:\${f.properties.color};color:#000;font-size:9px;font-weight:700;border-radius:3px;">\${f.properties.name}<\/div>\`,iconSize:[60,20]});\n  L.marker([f.properties.pin_lat,f.properties.pin_lng],{icon}).addTo(map).bindTooltip(f.properties.name,{permanent:true,direction:'top'});\n});\nif(allLayers.length>0){let b=allLayers[0].getBounds();allLayers.forEach(l=>b.extend(l.getBounds()));map.fitBounds(b,{padding:[40,40]});}\n<\/script><\/body><\/html>`;
+    let out=`<!DOCTYPE html>\n<html><head><meta charset="UTF-8"/>\n<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>\n<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"><\/script>\n<style>*{margin:0;padding:0;box-sizing:border-box}#map{width:100vw;height:100vh}<\/style>\n<\/head><body><div id="map"><\/div><script>\nconst GEOJSON=${gjStr};\nconst map=L.map('map').setView([14.845,121.047],14);\nL.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap${loadedCount()?`. Areas: ${AREA_CREDIT}`:''}',maxZoom:19}).addTo(map);\nconst allLayers=[];\nGEOJSON.features.filter(f=>f.geometry.type==='Polygon').forEach(f=>{\n  const lyr=L.geoJSON(f,{style:{color:f.properties.color,weight:2.5,opacity:1,fillColor:f.properties.color,fillOpacity:.15,dashArray:'7,4'}}).addTo(map);\n  allLayers.push(lyr);\n  const icon=L.divIcon({className:'',html:\`<div style="padding:2px 5px;background:\${f.properties.color};color:#000;font-size:9px;font-weight:700;border-radius:3px;">\${f.properties.name}<\/div>\`,iconSize:[60,20]});\n  L.marker([f.properties.pin_lat,f.properties.pin_lng],{icon}).addTo(map).bindTooltip(f.properties.name,{permanent:true,direction:'top'});\n});\nif(allLayers.length>0){let b=allLayers[0].getBounds();allLayers.forEach(l=>b.extend(l.getBounds()));map.fitBounds(b,{padding:[40,40]});}\n<\/script><\/body><\/html>`;
     code.textContent=out;note.textContent='✓ Self-contained Leaflet HTML. Open in any browser.';
   } else if(activeTab==='prompt'){
-    let out='=== BARANGAY BOUNDARY DATA FOR AI ===\nSource: User-traced on Leaflet map (1:1 coordinate accuracy)\nUse these coordinates as authoritative polygon definitions.\n\n';
+    const fromMap=loadedCount();
+    let out=fromMap
+      ? `=== BARANGAY BOUNDARY DATA FOR AI ===\nSources: areas marked "Source" are from ${AREA_CREDIT}, indicative and not legal boundaries. The others are user-traced on a Leaflet map.\nUse these coordinates as the polygon definitions.\n\n`
+      : '=== BARANGAY BOUNDARY DATA FOR AI ===\nSource: User-traced on Leaflet map (1:1 coordinate accuracy)\nUse these coordinates as authoritative polygon definitions.\n\n';
     BARANGAYS.forEach((b,i)=>{
       const d=state.data[i];
-      out+=`--- ${b.name} ---\nPin (center marker): lat=${d.pinPos[0].toFixed(6)}, lng=${d.pinPos[1].toFixed(6)}\nVertices: ${d.coords.length}\n`;
+      out+=`--- ${b.name} ---\nPin (center marker): lat=${d.pinPos[0].toFixed(6)}, lng=${d.pinPos[1].toFixed(6)}\n${d.source?`Source: ${d.source}\n`:''}Vertices: ${d.coords.length}\n`;
       if(d.coords.length>=3){const ring=[...d.coords,d.coords[0]];out+=`Area: ${(polyAreaM2(ring)/10000).toFixed(4)} ha (${(polyAreaM2(ring)/1e6).toFixed(5)} km²)\nPerimeter: ${(polyPerimM(ring)/1000).toFixed(3)} km\n`;const cen=centroid(d.coords);out+=`Centroid: ${cen[0].toFixed(6)}, ${cen[1].toFixed(6)}\n`;}
       out+=`Polygon coords [lng, lat]:\n`;
       d.coords.forEach(c=>{out+=`  ${c[0].toFixed(7)}, ${c[1].toFixed(7)}\n`;});
       out+='\n';
     });
     if(state.pinpoints.length>0){ out+='=== CUSTOM PINPOINTS ===\n';state.pinpoints.forEach(p=>{out+=`${p.name}: lat=${p.lat.toFixed(7)}, lng=${p.lng.toFixed(7)}\n`;});out+='\n'; }
-    out+='=== END OF TRACED DATA ===\nINSTRUCTION: Use the above polygons exactly as provided.\nDo NOT substitute with estimated or computed coordinates.\nThese are user-verified 1:1 map tracings.';
+    out+='=== END OF TRACED DATA ===\nINSTRUCTION: Use the above polygons exactly as provided.\nDo NOT substitute with estimated or computed coordinates.'+(fromMap?'':'\nThese are user-verified 1:1 map tracings.');
     code.textContent=out;note.textContent='✓ Paste this block when prompting Claude or any AI for polygon-based tasks.';
   }
 }
@@ -1942,13 +1994,181 @@ function closeHelpOutside(e){ if(e.target===document.getElementById('help-modal'
 function switchHelp(key){
   activeHelpTab=key;
   document.querySelectorAll('.htab').forEach((el,i)=>{
-    const keys=['polygon','freeform','pin','magnet','shortcuts'];
+    const keys=['polygon','freeform','pin','magnet','shortcuts','areas'];
     el.classList.toggle('active',keys[i]===key);
   });
   document.querySelectorAll('.help-card').forEach(el=>el.classList.remove('show'));
   const card=document.getElementById('hcard-'+key);
   if(card) card.classList.add('show');
 }
+
+// ════════════════════════════════════════════════════════════
+// CITY AREAS — every barangay of Bulacan, grouped by city or town
+// The shapes are in bulacan-areas.js. Picking a city lights up all of its
+// barangays under your layers. Loading it turns them into layers.
+// ════════════════════════════════════════════════════════════
+const AREAS=window.BULACAN_AREAS||{cities:[],arcs:[],origin:[0,0]};
+const CITY_COLORS=['#f472b6','#fb923c','#84cc16','#a78bfa'];   // neighbouring cities never share one
+const cityGroups={};       // id → its barangays, drawn under the layers
+let cityView='';           // '' (nothing), 'all', or a city's id
+let pickedCity=null;       // the city whose barangays can be loaded
+let cityGlowOn=true;
+let inLayers=new Set();   // pieces that are already layers: they glow less, so their own colours stay clear
+
+function textTip(...lines){ const el=document.createElement('span');lines.forEach((t,i)=>{if(i) el.append(document.createElement('br'));el.append(t);});return el; }
+function plainName(n){ return n.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
+function codeName(n){ return plainName(n).replace(/ /g,'_').replace(/^(?=\d)/,'_'); }
+function loadedCount(){ return state.data.filter(d=>d.source).length; }
+function markEdited(i){ const d=state.data[i];if(d.source&&!d.source.endsWith(', edited')) d.source+=', edited'; }
+
+/** One piece of a barangay the way this tool keeps it: [lng, lat] points, not closed. */
+function areaRing(piece){
+  const out=[];
+  piece.forEach(k=>{
+    const steps=AREAS.arcs[k<0?~k:k],pts=[];let [x,y]=AREAS.origin;
+    for(let i=0;i<steps.length;i+=2){ x+=steps[i];y+=steps[i+1];pts.push([x/1e6,y/1e6]); }
+    if(k<0) pts.reverse();
+    out.push(...pts.slice(1));
+  });
+  return out;
+}
+/** The layers a city needs: one per barangay, plus one for each further piece of a barangay in several pieces. */
+function citySlots(city){
+  return city.slots??=city.barangays.flatMap(b=>b.pieces.map((piece,k)=>{
+    const name=k?`${b.name} (piece ${k+1})`:b.name;
+    return {b,piece,name,key:plainName(name)};
+  }));
+}
+const isTraced=i=>i>=0&&state.data[i].coords.length>=3;
+/** Many towns have a San Roque, some of them next to each other. A traced layer belongs to the nearest one with its name. */
+const namesakes=new Map();
+AREAS.cities.forEach(c=>citySlots(c).forEach(s=>namesakes.set(s.key,[...(namesakes.get(s.key)||[]),s])));
+function slotOfLayer(i){
+  const [lat,lng]=centroid(state.data[i].coords);let best=null,least=.06;   // about 6 km
+  (namesakes.get(plainName(BARANGAYS[i].name))||[]).forEach(s=>{
+    s.mid??=centroid(areaRing(s.piece));
+    const far=Math.hypot(lat-s.mid[0],lng-s.mid[1]);if(far<least){least=far;best=s;}
+  });
+  return best;
+}
+/** Which open layer holds each of a city's slots, or -1. An empty layer only needs the right name. */
+function layersOfCity(city){
+  const byName=new Map(BARANGAYS.map((b,i)=>[plainName(b.name),i]));
+  return citySlots(city).map(s=>{ const i=byName.get(s.key)??-1;return isTraced(i)&&slotOfLayer(i)!==s?-1:i; });
+}
+/** Is a [lat, lng] pin inside a shape? */
+function pinInside([lat,lng],coords){
+  let inside=false;
+  coords.forEach(([x,y],i)=>{ const [u,v]=coords.at(i-1);if((y>lat)!==(v>lat)&&lng<(u-x)*(lat-y)/(v-y)+x) inside=!inside; });
+  return inside;
+}
+const isUntouchedDefault=i=>!isTraced(i)&&DEFAULT_BARANGAYS.some(d=>d.name===BARANGAYS[i].name);
+
+function cityGroup(city){
+  if(cityGroups[city.id]) return cityGroups[city.id];
+  const color=CITY_COLORS[city.hue];
+  const rest=poly=>({color,weight:1,opacity:.75,fillColor:color,fillOpacity:cityView==='all'?.2:inLayers.has(poly.slot)?.08:.3});
+  const lit={weight:2,opacity:1,fillOpacity:.6};
+  const group=L.featureGroup(citySlots(city).map(s=>{
+    const poly=L.polygon(areaRing(s.piece).map(c=>[c[1],c[0]]),{renderer:areaRenderer,pane:'cityAreas'});
+    poly.slot=s;return poly;
+  }));
+  group.rest=()=>group.eachLayer(poly=>poly.setStyle(rest(poly)));
+  group.on('mouseover',e=>{ if(cityView==='all') group.setStyle(lit);else e.layer.setStyle(lit); });
+  group.on('mouseout',e=>{ if(cityView==='all') group.rest();else e.layer.setStyle(rest(e.layer)); });
+  group.bindTooltip(poly=>cityView==='all'?textTip(city.name,`${city.barangays.length} barangays, click to open`):textTip(poly.slot.name,'click to add it as a layer'),{sticky:true,direction:'top',offset:[0,-8],className:'area-tip'});
+  group.on('click',e=>{ if(state.mode!=='edit') return;if(cityView==='all') pickCity(city.id);else loadCityAreas(e.layer.slot); });
+  return cityGroups[city.id]=group;
+}
+function pickCity(id){
+  cityView=id==='all'||AREAS.cities.some(c=>c.id===id)?id:'';
+  pickedCity=AREAS.cities.find(c=>c.id===cityView)||null;
+  document.getElementById('city-pick').value=cityView;
+  refreshCityBox();drawCityGlow();
+  const shown=cityView==='all'?AREAS.cities:pickedCity?[pickedCity]:[];
+  if(!shown.length) return;
+  const bounds=L.latLngBounds([]);shown.forEach(c=>bounds.extend(cityGroup(c).getBounds()));
+  map.fitBounds(bounds,{paddingTopLeft:[(sidebarOpen?SIDEBAR_OPEN_WIDTH:0)+24,24],paddingBottomRight:[24,50]});
+}
+function drawCityGlow(){
+  Object.values(cityGroups).forEach(g=>map.removeLayer(g));
+  const shown=cityView==='all'?AREAS.cities:pickedCity?[pickedCity]:[];
+  if(cityGlowOn) shown.forEach(c=>{ const g=cityGroup(c);g.rest();g.addTo(map); });
+  const credit=`Areas: ${AREA_CREDIT}`;
+  map.attributionControl.removeAttribution(credit);
+  if(shown.length||loadedCount()) map.attributionControl.addAttribution(credit);
+}
+function toggleCityGlow(){
+  cityGlowOn=!cityGlowOn;
+  document.getElementById('city-glow').classList.toggle('active',cityGlowOn);
+  drawCityGlow();
+}
+function refreshCityBox(){
+  const load=document.getElementById('city-load'),label=document.getElementById('city-load-label'),note=document.getElementById('city-note');
+  load.disabled=true;label.textContent='Load areas';
+  if(!AREAS.cities.length){ note.textContent='Put bulacan-areas.js in the same folder as this page to use city areas.';return; }
+  if(!pickedCity){ note.textContent=cityView==='all'?'Click a city or town on the map.':'Pick a city or town to light up all of its barangays.';return; }
+  const held=layersOfCity(pickedCity),had=inLayers.size;
+  inLayers=new Set(citySlots(pickedCity).filter((_,n)=>isTraced(held[n])));
+  if(inLayers.size!==had) cityGroup(pickedCity).rest();
+  const done=held.filter(isTraced),yours=done.filter(i=>!state.data[i].source).length,left=held.length-done.length;
+  load.disabled=!left;label.textContent=left?`Load ${left}`:'All loaded';
+  note.textContent=`${pickedCity.barangays.length} barangays. `+(done.length?[yours&&`${yours} traced by you`,done.length-yours&&`${done.length-yours} loaded`].filter(Boolean).join(', ')+'.':'None in your layers yet.');
+}
+/** Colours for new layers, so that barangays that touch never look the same. */
+function colorsFor(city,held){
+  const slots=citySlots(city),users={},near=slots.map(()=>new Set());
+  slots.forEach((s,i)=>s.piece.forEach(k=>(users[k<0?~k:k]??=[]).push(i)));
+  Object.values(users).forEach(([a,b])=>{ if(b!==undefined&&a!==b){near[a].add(b);near[b].add(a);} });
+  const colors=held.map(i=>isTraced(i)?BARANGAYS[i].color:null);
+  slots.forEach((_,i)=>{
+    if(colors[i]) return;
+    const taken=new Set([...near[i]].map(j=>colors[j])),turn=SWATCH_COLORS.map((__,k)=>SWATCH_COLORS[(i+k)%SWATCH_COLORS.length]);
+    colors[i]=turn.find(c=>!taken.has(c))||turn[0];
+  });
+  return colors;
+}
+/** Add the picked city's barangays as layers, or only one of them. Anything already traced stays as it is. */
+function loadCityAreas(one){
+  const city=pickedCity;if(!city) return;
+  if(state.mode!=='edit') setMode('edit');
+  const slots=citySlots(city);let held=layersOfCity(city);
+  if(one){
+    if(BARANGAYS.some((b,i)=>plainName(b.name)===one.key&&held[slots.indexOf(one)]!==i)){ showToast(`There is already a layer called "${one.name}"`,'warn');return; }
+  } else {
+    // One project holds one city, because layers are told apart by name.
+    const others=BARANGAYS.map((_,i)=>i).filter(i=>!held.includes(i)),lost=others.filter(i=>!isUntouchedDefault(i)).map(i=>BARANGAYS[i].name);
+    if(lost.length&&!confirm(`${lost.length} open layer${lost.length>1?'s are':' is'} not in ${city.name}: ${lost.slice(0,5).join(', ')}${lost.length>5?', …':''}.\n\nRemove ${lost.length>1?'them':'it'} and load ${city.name}?\nPress Cancel and save first if you want to keep your work.`)) return;
+    others.reverse().forEach(i=>{
+      const kept=mapLayers[BARANGAYS[i].name];
+      if(kept?.polygon) map.removeLayer(kept.polygon);if(kept?.pin) map.removeLayer(kept.pin);
+      delete mapLayers[BARANGAYS[i].name];
+      [BARANGAYS,state.data,state.itemPolyOn,state.itemPinOn].forEach(list=>list.splice(i,1));
+    });
+    held=layersOfCity(city);
+  }
+  const active=BARANGAYS[state.activeIdx]?.name,colors=colorsFor(city,held);let added=0;
+  slots.forEach((s,n)=>{
+    if((one&&s!==one)||isTraced(held[n])) return;
+    const coords=areaRing(s.piece);let i=held[n];
+    // Pins sit at the barangay's middle; further pieces get theirs on the piece itself.
+    const pin=s.piece===s.b.pieces[0]?[...s.b.pin]:centroid(coords);
+    if(i<0){ i=BARANGAYS.push({name:s.name,color:colors[n],pin})-1;state.data[i]={coords:[],visible:true,pinPos:[...pin]};state.itemPolyOn[i]=true;state.itemPinOn[i]=true; }
+    else if(!pinInside(state.data[i].pinPos,coords)){ BARANGAYS[i].pin=pin;state.data[i].pinPos=[...pin]; }   // a pin you placed in the barangay stays
+    state.data[i].coords=coords;state.data[i].source=AREA_CREDIT;added++;
+  });
+  if(!added) return;
+  state.magnetLayers.clear();
+  state.activeIdx=Math.max(0,BARANGAYS.findIndex(b=>b.name===(one?one.name:active)));
+  if(BARANGAYS.length>20&&state.globalPinsOn&&!one) toggleAllPins();   // 60 pins would hide the map; ◎ brings them back
+  buildSidebar();refreshAllPolygons();renderPinList();refreshCountBadge();refreshStatus();drawCityGlow();markUnsaved();
+  const kept=held.filter(isTraced).length;
+  showToast(one?`"${one.name}" added`:`${added} areas of ${city.name} loaded${kept?`, your ${kept} kept`:''}${state.globalPinsOn?'':'. Pins are hidden: ◎ shows them'}`,'ok');
+}
+document.getElementById('city-pick').append(
+  new Option(AREAS.cities.length?'Choose a city or town…':'bulacan-areas.js is missing',''),
+  ...(AREAS.cities.length?[new Option(`All of Bulacan (${AREAS.cities.length} places)`,'all')]:[]),
+  ...AREAS.cities.map(c=>new Option(`${c.name} (${c.barangays.length})`,c.id)));
 
 // ════════════════════════════════════════════════════════════
 // MISC UI
